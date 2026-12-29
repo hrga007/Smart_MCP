@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.sqlite*
+*.db*
+*.log
+.env*
+*.key
+*.pem
+*.pfx
+*.dpapi
+*.zip
+dist/
+build/
+data/
+exports/

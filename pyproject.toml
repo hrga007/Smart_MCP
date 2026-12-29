@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "smart-mcp-local"
+version = "0.1.0.dev1"
+requires-python = ">=3.11"
+description = "Local work memory for MCP clients. Private development build."
+dependencies = ["mcp>=1.27,<2", "pywin32>=306; sys_platform == 'win32'"]
+
+[project.scripts]
+smart-mcp = "smart_mcp.server:main"
+smart-license = "smart_mcp.licensing:main"
+
+[tool.setuptools]
+packages = ["smart_mcp"]
