@@ -112,10 +112,12 @@ class InstallTests(unittest.TestCase):
 
     def test_codex_schedules(self):
         guide = (SOURCE / install.SKILL / "references/scheduling.md").read_text("utf8")
-        self.assertEqual(guide.count("RRULE:FREQ=DAILY"), 4)
+        self.assertEqual(guide.count("RRULE:FREQ=DAILY"), 2)
         self.assertIn("BYHOUR=7;BYMINUTE=30", guide)
-        self.assertIn("BYHOUR=8;BYMINUTE=0", guide)
-        self.assertEqual(guide.count("> $smart-memory"), 4)
+        self.assertIn("BYHOUR=16;BYMINUTE=0", guide)
+        for name in ("Morning Presweep", "Evening Presweep"):
+            self.assertIn(f'get_briefing(topic="{name}")', guide)
+        self.assertEqual(guide.count("> $smart-memory"), 2)
 
 
 class RuntimeTests(unittest.TestCase):
@@ -200,6 +202,81 @@ class RuntimeTests(unittest.TestCase):
             last = self.mail.search_mail_folders(targets,"2026-03-29","2026-03-29",checkpoint=first["next_checkpoint"])
             self.assertFalse(last["complete"])
             self.assertEqual(last["partial_folders"], [1])
+
+    def test_shared_checkpoint(self):
+        import sqlite3
+        conn = sqlite3.connect(":memory:")
+        self.addCleanup(conn.close)
+        conn.row_factory = sqlite3.Row
+        conn.executescript("""
+            CREATE TABLE sessions(id INTEGER PRIMARY KEY,started_at TEXT,ended_at TEXT,summary TEXT);
+            CREATE TABLE topic_sweeps(session_id INTEGER);
+        """)
+        self.cases.ensure(conn)
+
+        def start(sid, name, instant):
+            conn.execute("INSERT INTO sessions(id,started_at) VALUES (?,?)", (sid,instant))
+            return self.cases.schedule_context(conn, sid, name + " Presweep", instant)
+
+        def close(sid, w, partial=False):
+            report = {key:w[key] for key in ("token","start","end")}
+            report.update(folders=dict(inbox="complete",sent="complete"),
+                          threads="complete", attachments="complete", index="complete")
+            if partial:
+                report.update(index="partial",resume="retry")
+            return self.cases.save_sweep(conn, sid, w["token"], report)
+
+        morning = start(1, "Morning", "2026-03-27T07:30:25+01:00")
+        self.assertEqual(morning["date_to"], "2026-03-27T06:30:00+00:00")
+        self.assertTrue(close(1, morning)["complete"])
+        evening = start(2, "Evening", "2026-03-27T16:00:29+01:00")
+        self.assertNotEqual(morning["token"], evening["token"])
+        self.assertEqual(evening["date_from"], morning["date_to"])
+        with self.assertRaises(ValueError):
+            close(2, dict(evening, start=morning["start"]))
+        self.assertFalse(close(2, evening, True)["complete"])
+        resumed = start(3, "Morning", "2026-03-30T07:30:00+02:00")
+        self.assertEqual(resumed["date_from"], morning["date_to"])
+        self.assertEqual(resumed["date_to"], "2026-03-30T05:30:00+00:00")
+        self.assertTrue(close(3, resumed)["complete"])
+        same = start(4, "Evening", "2026-03-30T07:30:44+02:00")
+        self.assertTrue(same["up_to_date"])
+        later = start(5, "Evening", "2026-03-30T16:00:10+02:00")
+        self.assertEqual(later["date_from"], resumed["date_to"])
+        self.assertTrue(close(5, later)["complete"])
+        following = start(6, "Morning", "2026-03-31T07:30:00+02:00")
+        self.assertEqual(following["date_from"], later["date_to"])
+
+    def test_precise_mail_intervals(self):
+        lower, upper = "2026-03-30T07:30:00+02:00", "2026-03-30T16:00:00+02:00"
+        for sent in (False, True):
+            dasl = self.outlook._build_dasl(None, None, None, lower, upper, "interval", sent)
+            self.assertIn(">= '2026-03-30 05:30'", dasl)
+            self.assertIn("< '2026-03-30 14:00'", dasl)
+            self.assertIn(self.outlook.PR_CLIENT_SUBMIT_TIME if sent else self.outlook.DASL_DATERECEIVED, dasl)
+        with self.assertRaises(ValueError):
+            self.outlook._date_bounds(upper, lower, "interval")
+        with self.assertRaises(ValueError):
+            self.outlook._date_bounds("2026-03-30T07:30", upper, "interval")
+        with patch.object(self.outlook, "search_mail", return_value=dict(results=[], folders=[], complete=True, partial_reasons=[])) as query:
+            page = self.mail.search_mail_folders([dict(store_name="default",folder_path="sent")],
+                                                 lower, upper, date_timezone="interval")
+            self.assertTrue(page["complete"],page)
+            self.assertEqual(query.call_args.kwargs["date_from"], lower)
+            self.assertEqual(query.call_args.kwargs["date_to"], upper)
+
+    def test_scheduled_briefing_and_close(self):
+        briefing = json.loads(self.core.get_briefing("Morning Presweep", task_id="morning-demo"))
+        w = briefing["sweep"]["default_window"]
+        self.assertEqual(w["mode"],"morning")
+        self.assertEqual(w["date_timezone"],"interval")
+        report = {key:w[key] for key in ("token","start","end")}
+        report.update(folders=dict(inbox="complete",sent="complete"),
+                      threads="complete", attachments="complete", index="complete")
+        result = json.loads(self.core.log_session(w["token"],session_id=briefing["session_id"],sweep_report=report))
+        self.assertTrue(result["sweep_report"]["complete"])
+        history = json.loads(self.core.search_sessions(w["token"]))
+        self.assertEqual(history["results"][0]["id"],briefing["session_id"])
 
     def test_sweep(self):
         instant = datetime(2026, 3, 30, 8).astimezone().isoformat()

@@ -164,6 +164,7 @@ def search_mail(
     Vraca results, result_count, complete, partial_reasons, truncated i folders.
     Prazni results uz complete=False NISU dokaz da poruka ne postoji.
     date_from/date_to su uključivi datumi u date_timezone (zadano UTC). Za lokalne dane koristi local.
+    Za date_timezone="interval" pošalji ISO vremena s pomakom, od početka minute do isključive gornje granice.
     next_cursor nastavlja pretragu; ponovi iste filtre i max_results s cursor.
     Cursor vrijedi 15 minuta i vezan je uz pozivatelja. Stranice nisu snimka mailboxa.
     """
@@ -185,8 +186,11 @@ def search_mail(
             query = validate_query(query, "query", SECURITY)
             subject_contains = validate_query(subject_contains, "subject_contains", SECURITY)
             body_contains = validate_query(body_contains, "body_contains", SECURITY)
-            date_from = validate_date(date_from, "date_from")
-            date_to = validate_date(date_to, "date_to")
+            if date_timezone == "interval":
+                outlook_client._date_bounds(date_from, date_to, date_timezone)
+            else:
+                date_from = validate_date(date_from, "date_from")
+                date_to = validate_date(date_to, "date_to")
             max_results = validate_max_results(max_results, SECURITY)
             ALLOWLIST.require_search_scope(folder_path)
 
@@ -230,6 +234,7 @@ def search_mail_folders(targets: list[dict[str, str]], date_from: str, date_to: 
                         date_timezone: str = "local", max_results: int = 100,
                         checkpoint: Optional[dict] = None) -> dict[str, Any]:
     """Dnevni pregled. Jedan poziv čita jednu stranicu jedne mape za cijeli lokalni raspon.
+    Za Morning/Evening Presweep kopiraj date_from, date_to i date_timezone="interval" iz default_window.
     Nastavi s next_checkpoint i istim parametrima. retry_checkpoint ponavlja samo nepotpunu mapu.
     Ako istekne cursor, folder_checkpoint ponavlja sadašnju mapu od početka."""
     if not targets or any(set(t) != {"store_name", "folder_path"} or not all(t.values()) for t in targets):

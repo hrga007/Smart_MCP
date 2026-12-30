@@ -541,7 +541,8 @@ def _rank_candidates(conn, rows, limit):
 def get_briefing(topic: str = "", project: str = "", session_id: int | None = None,
                  task_id: str = "", client_id: str = "") -> str:
     """MANDATORY FIRST CALL of every session. Returns the learning-loop state:
-    top relevant memories, unresolved lessons from past sessions, and pending
+    Use exact topic Morning Presweep or Evening Presweep for a shared incremental window.
+    Returns top relevant memories, unresolved lessons from past sessions, and pending
     skill proposals awaiting human review. If 'topic' is given, memories are
     filtered by relevance to it. If 'project' is given, returns that project's
     memories plus cross-project (global) ones, and that project's open
@@ -1628,7 +1629,7 @@ def log_session(summary: str, lessons: list[str] | None = None,
                 task_id: str = "", client_id: str = "", project: str = "",
                 lesson_metadata: list[dict] | None = None, sweep_report: dict | None = None) -> str:
     """Close the current session. Call at the natural end of a work episode.
-    For sweeps provide token, start/end (inclusive ISO timestamps with offsets),
+    For scheduled sweeps copy token, start and end from default_window (inclusive ISO timestamps with offsets),
     folders {inbox,sent}, threads, attachments, index (complete/partial/unknown),
     resume if partial, blockers [{code,reason,retry_when}], resolved [{code,proof}].
     summary: 3-6 sentences — what was done, key decisions, outcomes.

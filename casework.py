@@ -2,25 +2,26 @@
 import hashlib
 import json
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+
 FIELDS = {"action", "owner", "responsibility", "environment", "dependency", "source", "phase"}
 RESPONSIBILITIES = {"self_explicit", "team", "inferred", "other", "unknown"}
 TARGETS = {"inbox": ["default", "inbox"], "sent": ["default", "sent"]}
 LANES = {"threads", "attachments", "index"}
 COVERAGE = {"complete", "partial", "unknown"}
-TOKEN = re.compile(r"presweep(?:dan|tjedan)\d{8}", re.I)
+TOKEN = re.compile(r"presweep(?:dan|tjedan|am|pm)\d{8}", re.I)
 LOOKUP_TOKEN = TOKEN
 SWEEP_QUERIES = {"dnevni presweep", "tjedni backfill"}
 SWEEP = ("Za potpuni dnevni/tjedni pregled koristi isključivo ciljeve iz targets. "
          "Broj mapa proizlazi iz popisa. Sender/domain služe ciljanoj pretrazi, izostavi ih za cijele mape. "
-         "Cijeli dani: date_timezone=local i lokalni datumi uključivo, bez naknadnog COM filtra. "
+         "Za Morning/Evening koristi interval iz default_window. Za uvoz koristi cijele lokalne dane. "
          "Prati next_checkpoint do kraja i provjeri complete i partial_reasons. Primijeni references/presweep.md "
          "za nastavak, izvještaj po zaduženju i log_session(sweep_report=...).")
 
 
 def ensure(conn):
     if conn.execute("""SELECT count(*) FROM sqlite_master WHERE type='table' AND
-                     name IN ('case_metadata','sweep_runs','sweep_blockers')""").fetchone()[0] == 3:
+                     name IN ('case_metadata','sweep_runs','sweep_blockers','sweep_windows')""").fetchone()[0] == 4:
         return
     with conn:
         conn.execute("""CREATE TABLE IF NOT EXISTS case_metadata(
@@ -28,6 +29,9 @@ def ensure(conn):
         conn.execute("""CREATE TABLE IF NOT EXISTS sweep_runs(
                      session_id INTEGER PRIMARY KEY REFERENCES sessions(id), token TEXT NOT NULL,
                      report TEXT NOT NULL)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS sweep_windows(
+                     session_id INTEGER PRIMARY KEY REFERENCES sessions(id),
+                     token TEXT NOT NULL, lower_utc TEXT NOT NULL, upper_utc TEXT NOT NULL)""")
         conn.execute("""CREATE TABLE IF NOT EXISTS sweep_blockers(
                      code TEXT PRIMARY KEY, reason TEXT NOT NULL, retry_when TEXT NOT NULL,
                      session_id INTEGER NOT NULL REFERENCES sessions(id), resolution TEXT NOT NULL DEFAULT '')""")
@@ -106,8 +110,66 @@ def questions(conn, where, args, cutoff, limit, offset, snapshot, compact, rende
                 note="Read memory_details before acting. A missing assignment or due date is unknown.")
 
 
+def _next_start(conn, cutoff):
+    """Only completed scheduled runs advance coverage. Persist even a failed first start."""
+    row = conn.execute("""SELECT MAX(w.upper_utc)
+        FROM sweep_windows w JOIN sweep_runs r ON r.session_id=w.session_id
+        WHERE json_extract(r.report,'$.complete')=1""").fetchone()
+    if row[0]:
+        return datetime.fromisoformat(row[0])
+    earliest = conn.execute("SELECT MIN(lower_utc) FROM sweep_windows").fetchone()[0]
+    if earliest:
+        return datetime.fromisoformat(earliest)
+
+    # Seed from contiguous whole-day reports on first use or upgrade.
+    cursor = None
+    for (raw,) in conn.execute("""SELECT report FROM sweep_runs
+            WHERE token LIKE 'presweepdan%' ORDER BY json_extract(report,'$.start')"""):
+        report = json.loads(raw)
+        if report.get("targets") != TARGETS:
+            continue
+        start = datetime.fromisoformat(report["start"]).astimezone(timezone.utc)
+        stop = datetime.fromisoformat(report["end"]).astimezone(timezone.utc) + timedelta(seconds=1)
+        if start >= cutoff:
+            continue
+        if cursor is None:
+            cursor = start.replace(second=0, microsecond=0)
+        if report["complete"] and start <= cursor and stop <= cutoff:
+            cursor = max(cursor, stop.replace(second=0, microsecond=0))
+    if cursor:
+        return cursor
+    yesterday = cutoff.astimezone().date() - timedelta(days=1)
+    return datetime.combine(yesterday, datetime.min.time()).astimezone(timezone.utc)
+
+
+def _scheduled_window(conn, sid, mode, instant, others):
+    # Outlook DASL has minute precision. Both tasks use adjacent half-open intervals.
+    row = conn.execute("SELECT token,lower_utc,upper_utc FROM sweep_windows WHERE session_id=?",
+                       (sid,)).fetchone()
+    if row:
+        token, lower, upper = row
+        start, stop = datetime.fromisoformat(lower), datetime.fromisoformat(upper)
+        mode = "morning" if token.startswith("presweepam") else "evening"
+    else:
+        stop = instant.astimezone(timezone.utc).replace(second=0, microsecond=0)
+        start = _next_start(conn, stop)
+        if start >= stop:
+            return dict(mode=mode, up_to_date=True, other_unclosed_sessions=others)
+        prefix = "presweepam" if mode == "morning" else "presweeppm"
+        token = prefix + (stop - timedelta(seconds=1)).astimezone().strftime("%Y%m%d")
+        with conn:
+            conn.execute("INSERT INTO sweep_windows VALUES(?,?,?,?)",
+                         (sid,token,start.isoformat(),stop.isoformat()))
+    return dict(mode=mode, token=token, up_to_date=False, date_timezone="interval",
+                date_from=start.isoformat(), date_to=stop.isoformat(),
+                start=start.isoformat(), end=(stop - timedelta(seconds=1)).isoformat(),
+                other_unclosed_sessions=others,
+                note="Use date_from inclusive and date_to exclusive for search_mail_folders. "
+                     "Copy start and end verbatim into sweep_report. Only complete coverage advances both runs.")
+
+
 def schedule_context(conn, sid, topic, instant):
-    """Suggest the default closed days. This is never proof of coverage."""
+    """Bind scheduled windows, preserving whole-day manual imports."""
     utc = datetime.fromisoformat(instant)
     local = utc.astimezone()
     today = local.date()
@@ -124,6 +186,9 @@ def schedule_context(conn, sid, topic, instant):
         SELECT s.id,s.started_at FROM sessions s JOIN topic_sweeps t ON t.session_id=s.id
         WHERE s.id<>? AND coalesce(s.ended_at,'')='' AND s.started_at>=? AND s.started_at<=?
         ORDER BY s.started_at DESC""",(sid,(utc-timedelta(days=1)).isoformat(timespec="seconds"),instant))]
+    mode = {"morning presweep": "morning", "evening presweep": "evening"}.get(topic.strip().casefold())
+    if mode:
+        return _scheduled_window(conn, sid, mode, utc, others)
     procedure = "references/presweep.md"
     return dict(mode="weekly" if weekly else "daily", date_timezone="local",
                 project_procedure="smart-memory/"+procedure,
@@ -166,7 +231,7 @@ def sweep_state(conn):
                     ON r.session_id=s.id ORDER BY s.ended_at DESC,r.session_id DESC"""):
         key = token[:-8]
         latest.setdefault(key,dict(session_id=sid,report=json.loads(report)))
-        if len(latest)==2:
+        if len(latest)==4:
             break
     return dict(protocol=SWEEP, targets=TARGETS, latest=latest,
                 blockers=[dict(r) for r in conn.execute("SELECT * FROM sweep_blockers WHERE resolution='' ORDER BY code")])
@@ -181,7 +246,14 @@ def save_sweep(conn, sid, summary, report):
     start,end = [datetime.fromisoformat(clean(report.get(k),k,40)) for k in ("start","end")]
     if not start.tzinfo or not end.tzinfo or end <= start:
         raise ValueError("start/end need offsets and an increasing inclusive interval")
-    if end.astimezone().strftime("%Y%m%d") != token[-8:]:
+    window = conn.execute("SELECT token,lower_utc,upper_utc FROM sweep_windows WHERE session_id=?", (sid,)).fetchone()
+    if window:
+        if (token != window[0] or start != datetime.fromisoformat(window[1])
+                or end + timedelta(seconds=1) != datetime.fromisoformat(window[2])):
+            raise ValueError("use the exact token, start and end from this session's default_window")
+    elif token.startswith(("presweepam", "presweeppm")):
+        raise ValueError("scheduled token requires a Morning Presweep or Evening Presweep briefing")
+    if not window and end.astimezone().strftime("%Y%m%d") != token[-8:]:
         raise ValueError("token must match last included local date")
     folders = report.get("folders")
     if not isinstance(folders,dict) or set(folders)!=set(TARGETS):

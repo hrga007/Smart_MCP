@@ -25,6 +25,7 @@ import win32com.client
 
 # --- DASL / MAPI property tagovi -------------------------------------------
 PR_SMTP_ADDRESS = "http://schemas.microsoft.com/mapi/proptag/0x39FE001E"
+PR_CLIENT_SUBMIT_TIME = "http://schemas.microsoft.com/mapi/proptag/0x00390040"
 PR_MESSAGE_DELIVERY_TIME = "http://schemas.microsoft.com/mapi/proptag/0x0E060040"
 
 # DASL schema URI-ji za Restrict
@@ -454,7 +455,15 @@ def _all_folders(ns: Any, issues: Optional[list] = None, store_name: Optional[st
 
 # --- search_mail ------------------------------------------------------------
 def _date_bounds(date_from: Optional[str], date_to: Optional[str], date_timezone="UTC"):
-    """DASL namespace date comparisons use UTC; the end day is inclusive."""
+    """Whole dates include the final day. Offset timestamps exclude the upper minute."""
+    if date_timezone == "interval":
+        if not date_from or not date_to:
+            raise ValueError("Both interval bounds are required")
+        start, stop = datetime.fromisoformat(date_from), datetime.fromisoformat(date_to)
+        if any(not t.tzinfo or t.second or t.microsecond or t.utcoffset().total_seconds() % 60
+               for t in (start, stop)) or start >= stop:
+            raise ValueError("Use increasing ISO minute boundaries with UTC offsets")
+        return start.astimezone(timezone.utc), stop.astimezone(timezone.utc)
     start = date.fromisoformat(date_from) if date_from else None
     end = date.fromisoformat(date_to) if date_to else None
     if start and end and start > end:
@@ -479,13 +488,15 @@ def _build_dasl(
     date_from: Optional[str],
     date_to: Optional[str],
     date_timezone: str = 'UTC',
+    sent: bool = False,
 ) -> Optional[str]:
     parts: list = []
+    time_field = PR_CLIENT_SUBMIT_TIME if sent else DASL_DATERECEIVED
     lower, upper = _date_bounds(date_from, date_to, date_timezone)
     if lower:
-        parts.append(f"\"{DASL_DATERECEIVED}\" >= '{lower:%Y-%m-%d %H:%M}'")
+        parts.append(f"\"{time_field}\" >= '{lower:%Y-%m-%d %H:%M}'")
     if upper:
-        parts.append(f"\"{DASL_DATERECEIVED}\" < '{upper:%Y-%m-%d %H:%M}'")
+        parts.append(f"\"{time_field}\" < '{upper:%Y-%m-%d %H:%M}'")
     if query:
         # Slobodni upit: pojam u naslovu ILI tijelu (OR, ne AND).
         q = _dasl_quote(query)
@@ -534,6 +545,7 @@ def _search_one_folder(
     lower: Optional[datetime] = None,
     upper: Optional[datetime] = None,
     excluded=None,
+    sent=False,
 ) -> dict:
     results: list = []
     reasons: list[str] = []
@@ -545,7 +557,7 @@ def _search_one_folder(
         reasons.append("folder_unreadable")
         return report
     try:
-        items.Sort("[ReceivedTime]", True)  # silazno, najnovije prvo
+        items.Sort("[SentOn]" if sent else "[ReceivedTime]", True)  # silazno, najnovije prvo
     except Exception:
         reasons.append("sort_failed")
 
@@ -587,7 +599,7 @@ def _search_one_folder(
                                  str(getattr(item, 'EntryID', '') or '')) in excluded:
                     continue
                 _maybe_add(item, folder_path, restricted, query_l, subject_l,
-                           body_l, sender_l, domain_l, results, remaining + 1, lower, upper)
+                           body_l, sender_l, domain_l, results, remaining + 1, lower, upper, sent)
             except Exception:
                 reasons.append("item_unreadable")
             if len(results) > remaining:
@@ -602,7 +614,7 @@ def _search_one_folder(
 
 
 def _maybe_add(item, folder_path, restricted, query_l, subject_l,
-               body_l, sender_l, domain_l, results, remaining, lower=None, upper=None) -> None:
+               body_l, sender_l, domain_l, results, remaining, lower=None, upper=None, sent=False) -> None:
     if len(results) >= remaining:
         return
     if int(item.Class) != OL_MAIL_CLASS:
@@ -611,7 +623,7 @@ def _maybe_add(item, folder_path, restricted, query_l, subject_l,
     if not restricted and (lower or upper):
         # ReceivedTime is a local OOM value and COM can attach a misleading
         # timezone. The raw delivery-time MAPI property is UTC (VT_DATE).
-        received = item.PropertyAccessor.GetProperty(PR_MESSAGE_DELIVERY_TIME)
+        received = item.PropertyAccessor.GetProperty(PR_CLIENT_SUBMIT_TIME if sent else PR_MESSAGE_DELIVERY_TIME)
         if not isinstance(received, datetime):
             raise ValueError("UTC vrijeme dostave nije dostupno")
         received = received.replace(tzinfo=timezone.utc)
@@ -666,7 +678,8 @@ def _search_mail(
 ) -> dict:
     max_results = max(1, min(int(max_results), HARD_CAP))
     lower, upper = _date_bounds(date_from, date_to, date_timezone)
-    dasl = _build_dasl(query, subject_contains, body_contains, date_from, date_to, date_timezone)
+    sent = store_name == "default" and folder_path == "sent"
+    dasl = _build_dasl(query, subject_contains, body_contains, date_from, date_to, date_timezone, sent)
     query_l = query.lower() if query else None
     subject_l = subject_contains.lower() if subject_contains else None
     body_l = body_contains.lower() if body_contains else None
@@ -691,7 +704,7 @@ def _search_mail(
         except Exception:
             fpath = ""
         report = _search_one_folder(folder, fpath, dasl, query_l, subject_l, body_l,
-                                    sender, domain, max_results, lower, upper, excluded)
+                                    sender, domain, max_results, lower, upper, excluded, sent)
         results.extend(report.pop("results"))
         reasons.extend(report["partial_reasons"])
         folders.append(report)

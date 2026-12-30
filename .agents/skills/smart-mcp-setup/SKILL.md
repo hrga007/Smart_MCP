@@ -1,6 +1,6 @@
 ---
 name: smart-mcp-setup
-description: Install and verify Smart MCP on Windows for Codex, bootstrap knowledge from approved Outlook Classic mail and configure four daily local Codex tasks when requested.
+description: Install and verify Smart MCP on Windows for Codex, bootstrap knowledge from approved Outlook Classic mail and configure two daily local Codex tasks when requested.
 ---
 
 Use the user's language. Work from the extracted Smart_MCP project in Codex desktop. Follow the user's requested scope. Do not send mail, change existing automations or use real mailbox writes as tests.

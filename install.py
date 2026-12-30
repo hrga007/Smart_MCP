@@ -1,5 +1,6 @@
 """Per-user installation. Scheduling belongs exclusively to the Codex app."""
 from pathlib import Path
+import hashlib
 import json
 import os
 import shutil
@@ -44,6 +45,15 @@ config.codex.toml
 requirements.txt""".splitlines()
 SKILL = Path("skills/smart-memory")
 GUIDES = ["SKILL.md", "references/first-run.md", "references/presweep.md", "references/scheduling.md"]
+
+
+# Managed files as shipped in the original release. Preserve local edits.
+PREVIOUS_GUIDES = {
+    "SKILL.md": "f3dbaccb70330c52d1f375d1143e7fee5499794f0182bbff5eddc05f58c7a508",
+    "references/first-run.md": "53a6003dce70871e864868376c62886f0d63aa0198bfa7980fa38fed523ea4cd",
+    "references/presweep.md": "af1374715bd88e33dd7fa61e2bb1402720c1b0d648a55fbdcf262ef71559c9ae",
+    "references/scheduling.md": "2671233306e6a058b061379d157419a3a19849176e77e87b80276c518baa8b30",
+}
 
 
 def config_text(existing, home):
@@ -95,9 +105,10 @@ def install(home, profile, codex, prepare):
     for name in GUIDES:
         target = skill / name
         data = (SOURCE / SKILL / name).read_bytes()
-        if not target.exists():
+        existing = target.read_bytes() if target.exists() else None
+        if existing is None or hashlib.sha256(existing).hexdigest() == PREVIOUS_GUIDES.get(name):
             atomic_write(target, data)
-        elif target.read_bytes() != data:
+        elif existing != data:
             atomic_write(home / "updates" / name, data)
             print("Local skill retained. Review update in", home / "updates" / name)
     atomic_write(home / ".installed", b"1")
@@ -139,4 +150,4 @@ if __name__ == "__main__":
     install(home, profile, codex, initialize)
     print("Runtime:", home)
     print("Restart Codex to reload MCP and skills. In Codex, run $smart-memory complete setup")
-    print("if the setup skill has not already verified all four tasks.")
+    print("if the setup skill has not already verified both tasks.")

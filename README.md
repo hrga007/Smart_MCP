@@ -8,18 +8,18 @@ Smart MCP has no activation key, billing service or subscription. Access to Code
 
 Download **Code → Download ZIP**, extract it to a permanent local folder, then open the folder as a local project in Codex desktop. Include the hidden `.agents` folder. Give the agent this request in the project chat.
 
-> Read AGENTS.md and run $smart-mcp-setup. Install Smart MCP and all dependencies, verify the 65 tools and the local Outlook Classic connection, confirm the initial mailbox scope with me, import the approved knowledge and create all four daily local Codex tasks. Report each check separately.
+> Read AGENTS.md and run $smart-mcp-setup. Install Smart MCP and all dependencies, verify the 65 tools and the local Outlook Classic connection, confirm the initial mailbox scope with me, import the approved knowledge and create both daily local Codex tasks. Report each check separately.
 
 Ista uputa na hrvatskom
 
-> Pročitaj AGENTS.md i pokreni $smart-mcp-setup. Instaliraj Smart MCP i sve ovisnosti. Provjeri svih 65 alata i vezu s lokalnim Outlookom Classic. Sa mnom potvrdi opseg prvog pregleda pošte, prikupi znanje i postavi četiri dnevna zadatka u Codexu. Izvijesti me o rezultatu svake provjere.
+> Pročitaj AGENTS.md i pokreni $smart-mcp-setup. Instaliraj Smart MCP i sve ovisnosti. Provjeri svih 65 alata i vezu s lokalnim Outlookom Classic. Sa mnom potvrdi opseg prvog pregleda pošte, prikupi znanje i postavi jutarnji i večernji presweep u Codexu. Izvijesti me o rezultatu svake provjere.
 
 ### What the agent does
 
 1. Follows the [installation instructions](.agents/skills/smart-mcp-setup/SKILL.md) on Windows with an existing Outlook Classic profile and signed-in Codex desktop. It installs the per-user Python environment, dependencies and local search model, configures the MCP server over standard input/output, installs the skill and checks OCR.
 2. Runs isolated tests for all 65 tools, including synthetic Outlook responses and expected rejections for unsafe writes. It checks the installed server, skill coverage and local embedding model, then tests live Outlook folder access via MAPI without reading message bodies.
 3. Follows the [first-run guide](skills/smart-memory/references/first-run.md). The suggested starting scope is the last seven complete local days from the default Inbox and Sent Items. The agent checks existing knowledge, records relevant decisions and responsibilities with sources, indexes useful attachments and reports missing coverage.
-4. Requests four [native Codex schedules](skills/smart-memory/references/scheduling.md) and checks their actual status. Approve app prompts as needed. If Codex needs a restart to see the new tools, reopen the same project and say `$smart-memory complete setup`.
+4. Requests two [native Codex schedules](skills/smart-memory/references/scheduling.md) and checks their actual status. Approve app prompts as needed. If Codex needs a restart to see the new tools, reopen the same project and say `$smart-memory complete setup`.
 
 Running `Install.cmd` alone installs only the runtime and skill. A Codex session handles the import and schedules. The installer does not run mailbox jobs in the background.
 
@@ -27,10 +27,12 @@ Running `Install.cmd` alone installs only the runtime and skill. A Codex session
 
 | Local time | Task | Work |
 | --- | --- | --- |
-| 07:30 | Daily Sync | Review yesterday's mail, relevant threads and attachments. Record coverage and missed periods. |
-| 08:00 | Knowledge Update | Verify new evidence and update facts, deadlines and decisions. |
-| 12:00 | Knowledge Maintenance | Check for duplicates, conflicts, failed imports and missing evidence. |
-| 16:00 | Learning Review | Review explicit corrections and verified draft edits. Propose workflow changes for approval. |
+| 07:30 | Morning Presweep | Catch up on incoming and sent mail, refresh project knowledge, check quality and review lessons. Summarize priorities, deadlines and open questions. |
+| 16:00 | Evening Presweep | Process changes since the last successful run, update assignments, check duplicates and review verified draft edits. Summarize outstanding work. |
+
+Both tasks follow [one procedure](skills/smart-memory/references/presweep.md) and share a checkpoint. Only a complete report advances it. The next run includes missed time after an interruption or days offline. Each run stops at its starting minute. Later messages belong to the next run.
+
+For upgrades, follow the [schedule migration instructions](skills/smart-memory/references/scheduling.md) to avoid duplicate jobs. Updating this repository alone leaves existing Codex schedules unchanged.
 
 Times are defaults for all seven days. Use Scheduled in the desktop app to adjust or pause them. The computer must be awake, the app running and the local project accessible. The MCP server responds to Codex calls. It does not poll mail on its own. If desktop scheduling is unavailable, the agent reports the pending steps instead of installing another scheduler.
 
@@ -40,7 +42,7 @@ Times are defaults for all seven days. Use Scheduled in the desktop app to adjus
 - The server can read local mailbox contents and save drafts. It has no send tool. The scheduled prompts prohibit drafts and sending. Codex processes retrieved content, so only connect a mailbox and documents that you are authorized to use with it.
 - Configuration uses `$CODEX_HOME/config.toml` or `~/.codex/config.toml` and `~/.agents/skills/smart-memory`. The installer backs up an existing Codex configuration before adding its entry. It preserves conflicting settings and edited skill files. Review any proposed updates in the installed `updates` folder.
 - Search combines local full-text retrieval with multilingual embeddings. If model download fails, keyword search remains available. Scanned documents require Tesseract and appropriate language data.
-- To disable Smart MCP, pause its four tasks in Scheduled, disable its MCP entry and restart Codex. Back up your local knowledge before uninstalling. Removing a downloaded source folder does not erase the local database.
+- To disable Smart MCP, pause both tasks in Scheduled, disable its MCP entry and restart Codex. Back up your local knowledge before uninstalling. Removing a downloaded source folder does not erase the local database.
 
 ## Verification
 
