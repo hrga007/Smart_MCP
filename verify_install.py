@@ -5,6 +5,8 @@ import importlib
 from pathlib import Path
 import sys
 
+from smart_guidance import check_guidance, codex_home
+
 ROOT = Path(__file__).resolve().parent
 
 
@@ -29,7 +31,12 @@ async def check_stdio():
         names = {t.name for t in tools}
         if len(tools) != 65 or len(names) != 65 or any(t.inputSchema.get("type") != "object" for t in tools):
             raise ValueError("Unexpected server tool catalog")
-        skill = (Path.home() / ".agents/skills/smart-memory/SKILL.md").read_text("utf8")
+        folder = Path.home() / ".agents/skills/smart"
+        skill = (folder / "SKILL.md").read_text("utf8")
+        metadata = (folder / "agents/openai.yaml").read_text("utf8")
+        if "name: smart" not in skill.split("---", 2)[1].splitlines() or 'display_name: "SMaRT"' not in metadata:
+            raise ValueError("Unexpected SMaRT identity")
+        check_guidance(codex_home())
         if any(f"`{name}`" not in skill for name in names):
             raise ValueError("Installed skill does not cover the tool catalog")
         result = await session.call_tool("loop_stats", {})

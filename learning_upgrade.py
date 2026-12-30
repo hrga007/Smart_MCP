@@ -396,7 +396,7 @@ def recover_writes(conn: sqlite3.Connection, skills_root: Path) -> list[dict]:
     result = []
     for row in conn.execute("SELECT * FROM skill_write_journal WHERE state='prepared'").fetchall():
         path = Path(row['target_path']).resolve()
-        if not path.is_relative_to(skills_root.resolve() / "smart-memory"):
+        if not path.is_relative_to(skills_root.resolve() / "smart"):
             state, detail = 'conflict', 'journal target outside configured skills root'
         else:
             current = path.read_text(encoding='utf-8') if path.exists() else None

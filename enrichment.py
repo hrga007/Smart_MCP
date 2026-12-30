@@ -130,7 +130,7 @@ def build_instructions(max_chars: int = 1000) -> str:
         evidence_hint = ("Uz važnu tvrdnju iz korpusa priloži citat, odjeljak, inačicu i Otvori dokaz: "
                          "open_evidence(chunk_id,quote) u panelu ili poveznicu iz export_evidence_view u lokalnom chatu. ")
     text = (
-        "Outlook, memorija i korpus. Koristi jezik korisnika. "
+        "SMaRT ($smart). Odgovaraj na hrvatskom osim ako korisnik zatraži drugi jezik. "
         "Pocni s get_briefing(topic,project,task_id) i prenosi session_id. "
         "Povijest teme dohvati s list_memory_topics i topic_history(topic_id). "
         "Prije aktivnosti rules_for(activity). Prije remember provjeri duplikate; "
@@ -143,6 +143,5 @@ def build_instructions(max_chars: int = 1000) -> str:
         "knowledge_feedback/document_feedback: used samo za stvarnu uporabu uz response_ref; "
         "helpful/corrected samo za potvrdjen ishod, nikad za sam dohvat. "
         "apply_proposal samo uz izricito odobrenje. Zavrsi s log_session(session_id). "
-        "Primijeni smart-memory."
     )
     return text[:max_chars]

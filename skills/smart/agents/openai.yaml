@@ -1,0 +1,7 @@
+interface:
+  display_name: "SMaRT"
+  short_description: "Projektna memorija, Outlook i provjera izvora"
+  default_prompt: "Upotrijebi $smart za pregled mojih zadataka i izvora. Odgovori na hrvatskom."
+
+policy:
+  allow_implicit_invocation: true

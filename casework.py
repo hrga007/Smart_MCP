@@ -191,7 +191,7 @@ def schedule_context(conn, sid, topic, instant):
         return _scheduled_window(conn, sid, mode, utc, others)
     procedure = "references/presweep.md"
     return dict(mode="weekly" if weekly else "daily", date_timezone="local",
-                project_procedure="smart-memory/"+procedure,
+                project_procedure="smart/"+procedure,
                 date_from=start.isoformat(),date_to=end.isoformat(),
                 token=("presweeptjedan" if weekly else "presweepdan")+end.strftime("%Y%m%d"),
                 check_daily=[d.strftime("presweepdan%Y%m%d") for d in markers],

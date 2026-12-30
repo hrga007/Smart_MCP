@@ -1876,19 +1876,19 @@ def skill_path(name: str) -> Path:
     if not parts or ".." in parts:
         raise ValueError("invalid skill name")
     safe_root = re.sub(r"[^a-z0-9_-]", "", parts[0].replace(" ", "-"))
-    if safe_root != "smart-memory":
+    if safe_root != "smart":
         raise ValueError("invalid skill name")
     if len(parts) == 1:
         path = SKILLS_DIR / safe_root / "SKILL.md"
-        if not path.resolve().is_relative_to(SKILLS_DIR.resolve() / "smart-memory"):
+        if not path.resolve().is_relative_to(SKILLS_DIR.resolve() / "smart"):
             raise ValueError("skill target escapes configured skills root")
         return path
     sub = [re.sub(r"[^a-z0-9._-]", "", p.replace(" ", "-")) for p in parts[1:]]
-    interface = raw == "smart-memory/agents/openai.yaml"
+    interface = raw == "smart/agents/openai.yaml"
     if not interface and (not all(sub) or not sub[-1].endswith(".md")):
         raise ValueError("only .md files inside the skill folder can be targeted")
     path = SKILLS_DIR / safe_root / Path(*sub)
-    if not path.resolve().is_relative_to(SKILLS_DIR.resolve() / "smart-memory"):
+    if not path.resolve().is_relative_to(SKILLS_DIR.resolve() / "smart"):
         raise ValueError("skill target escapes configured skills root")
     if interface and (path.is_symlink() or path.resolve()!=SKILLS_DIR.resolve().joinpath(*parts)):
         raise ValueError("unexpected interface target")
@@ -2101,7 +2101,7 @@ def skill_write_status() -> str:
         for r in rows:
             item=dict(r)
             path=Path(r['target_path']).resolve()
-            if path.is_relative_to(SKILLS_DIR.resolve() / "smart-memory"):
+            if path.is_relative_to(SKILLS_DIR.resolve() / "smart"):
                 item['current_hash']=upgrade.content_hash(path.read_text(encoding='utf-8') if path.exists() else None)
             operations.append(item)
         return json.dumps({"operations":operations},ensure_ascii=False,indent=2)
@@ -2126,7 +2126,7 @@ def resolve_skill_recovery(operation_id: str, action: str, expected_hash: str, r
             if not row:
                 raise ValueError('recovery conflict not found')
             path=Path(row['target_path']).resolve()
-            if not path.is_relative_to(SKILLS_DIR.resolve() / "smart-memory"):
+            if not path.is_relative_to(SKILLS_DIR.resolve() / "smart"):
                 raise ValueError('recovery target escapes configured skills root')
             current=path.read_text(encoding='utf-8') if path.exists() else None
             if upgrade.content_hash(current)!=expected_hash:

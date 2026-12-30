@@ -11,10 +11,12 @@
 !/ui/
 !/ui/evidence.html
 !/skills/
-!/skills/smart-memory/
-!/skills/smart-memory/SKILL.md
-!/skills/smart-memory/references/
-!/skills/smart-memory/references/*.md
+!/skills/smart/
+!/skills/smart/SKILL.md
+!/skills/smart/agents/
+!/skills/smart/agents/openai.yaml
+!/skills/smart/references/
+!/skills/smart/references/*.md
 !/tests/
 !/tests/test_*.py
 !/.agents/

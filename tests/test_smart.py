@@ -17,6 +17,7 @@ from mcp.client.stdio import stdio_client
 SOURCE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SOURCE))
 import install
+import smart_guidance as guidance
 
 EXPECTED = set("""add_draft_attachments
 apply_proposal
@@ -96,7 +97,7 @@ class InstallTests(unittest.TestCase):
             prepare = Mock()
             install.install(home, profile, codex, prepare)
             first = config.read_bytes()
-            guide = profile / ".agents/skills/smart-memory/SKILL.md"
+            guide = profile / ".agents/skills/smart/SKILL.md"
             self.assertTrue(EXPECTED <= set(re.findall(r"`([a-z_]+)`", guide.read_text("utf8"))))
             guide.write_text("customized", encoding="utf8")
             install.install(home, profile, codex, prepare)
@@ -110,6 +111,76 @@ class InstallTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 install.config_text(first.decode(), profile / "different")
 
+    def test_user_guidance_and_override(self):
+        with tempfile.TemporaryDirectory() as temp:
+            profile = Path(temp)
+            codex, home = profile / "custom codex home", profile / "app"
+            codex.mkdir()
+            original = b"\xef\xbb\xbf# Existing rules\r\n- Retain me.\r\n"
+            files = [codex / "AGENTS.md", codex / "AGENTS.override.md"]
+            for f in files:
+                f.write_bytes(original)
+            for _ in range(2):
+                install.install(home, profile, codex, Mock())
+                guidance.check_guidance(codex)
+            for f in files:
+                data = f.read_bytes()
+                self.assertTrue(data.startswith(original))
+                self.assertEqual(data.count(guidance.BEGIN.encode()), 1)
+                self.assertIn(b"$smart", data)
+                self.assertIn(b"hrvatski", data)
+                backups = list(codex.glob(f"before-smart-mcp-{f.name}-*.bak"))
+                self.assertEqual([x.read_bytes() for x in backups], [original])
+            self.assertFalse((profile / ".codex").exists())
+            with self.assertRaises(ValueError):
+                guidance.with_guidance(guidance.BEGIN.encode())
+            with self.assertRaises(ValueError):
+                guidance.with_guidance(guidance.BLOCK.replace("hrvatski", "custom").encode())
+
+    def test_default_guidance_and_identity(self):
+        with tempfile.TemporaryDirectory() as temp:
+            profile = Path(temp)
+            codex = profile / ".codex"
+            codex.mkdir()
+            override = codex / "AGENTS.override.md"
+            override.write_bytes(b"  \r\n")
+            install.install(profile / "app", profile, codex, Mock())
+            guidance.check_guidance(codex)
+            self.assertEqual(override.read_bytes(), b"  \r\n")
+            folder = profile / ".agents/skills/smart"
+            self.assertIn("name: smart\n", (folder / "SKILL.md").read_text("utf8"))
+            meta = (folder / "agents/openai.yaml").read_text("utf8")
+            self.assertIn('display_name: "SMaRT"', meta)
+            self.assertIn("allow_implicit_invocation: true", meta)
+            self.assertIn("hrvatski", (folder / "SKILL.md").read_text("utf8"))
+            self.assertEqual((codex / "AGENTS.md").read_text("utf8").strip(), guidance.BLOCK)
+
+    def test_upgrade_custom_skill(self):
+        with tempfile.TemporaryDirectory() as temp:
+            profile = Path(temp)
+            old = profile / ".agents/skills/smart-memory"
+            old.mkdir(parents=True)
+            (old / ".smart-mcp").write_bytes(b"1")
+            original = b"---\nname: smart-memory\n---\n# Smart memory\nCustom note\n"
+            (old / "SKILL.md").write_bytes(original)
+            install.install(profile / "app", profile, profile / ".codex", Mock())
+            self.assertFalse(old.exists())
+            new = old.with_name("smart")
+            self.assertIn("Custom note", (new / "SKILL.md").read_text("utf8"))
+            self.assertIn("name: smart\n", (new / "SKILL.md").read_text("utf8"))
+            self.assertEqual(next(new.glob("before-smart-mcp-SKILL.md-*.bak")).read_bytes(), original)
+
+    def test_unrelated_skill_is_safe(self):
+        with tempfile.TemporaryDirectory() as temp:
+            profile = Path(temp)
+            other = profile / ".agents/skills/smart"
+            other.mkdir(parents=True)
+            (other / "SKILL.md").write_bytes(b"other")
+            with self.assertRaises(ValueError):
+                install.install(profile / "app", profile, profile / ".codex", Mock())
+            self.assertEqual((other / "SKILL.md").read_bytes(), b"other")
+            self.assertFalse((profile / ".codex/AGENTS.md").exists())
+
     def test_codex_schedules(self):
         guide = (SOURCE / install.SKILL / "references/scheduling.md").read_text("utf8")
         self.assertEqual(guide.count("RRULE:FREQ=DAILY"), 2)
@@ -117,7 +188,7 @@ class InstallTests(unittest.TestCase):
         self.assertIn("BYHOUR=16;BYMINUTE=0", guide)
         for name in ("Morning Presweep", "Evening Presweep"):
             self.assertIn(f'get_briefing(topic="{name}")', guide)
-        self.assertEqual(guide.count("> $smart-memory"), 2)
+        self.assertEqual(guide.count("> $smart"), 2)
 
 
 class RuntimeTests(unittest.TestCase):
@@ -186,7 +257,7 @@ class RuntimeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.core.skill_path("other")
         with self.assertRaises(ValueError):
-            self.core.skill_path("smart-memory/../other.md")
+            self.core.skill_path("smart/../other.md")
 
     def test_outlook_defaults(self):
         ns = Mock()

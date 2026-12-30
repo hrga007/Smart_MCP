@@ -113,10 +113,10 @@ async def probe():
         await call("learning_evaluations")
         await call("resolve_lesson", lesson_id=1, resolution="dismissed", detail="fixture")
         await call("resolve_lessons_bulk", lesson_ids=[2,3], resolution="dismissed", detail="fixture")
-        skill = "smart-memory"
+        skill = "smart"
         for tool in ["reject_proposal","apply_proposal"]:
             proposal = await call("propose_skill_change", skill_name=skill, changelog="Fixture",
-                                  old_str="# Smart memory", new_str="# Test skill")
+                                  old_str="# SMaRT", new_str="# Test skill")
             await call("review_queue")
             await call(tool, proposal_id=proposal["proposal_id"])
         await call("skill_history", skill_name=skill)
