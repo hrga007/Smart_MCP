@@ -1,0 +1,12 @@
+mcp==1.27.2
+pywin32>=306
+lxml>=4.9
+tzdata
+pypdf>=4
+python-docx>=1.1
+openpyxl>=3.1
+pymupdf>=1.24
+pytesseract>=0.3.10
+Pillow>=10
+fastembed==0.8.1
+python-pptx>=1.0

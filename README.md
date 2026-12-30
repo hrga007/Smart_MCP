@@ -1,43 +1,49 @@
 # Smart MCP
 
-A private Windows development build for keeping local project knowledge with its sources and correction history. This repository starts from a clean implementation with synthetic tests. It contains no customer database, employer documents or mailbox configuration.
+Smart MCP gives Codex a searchable project memory backed by local documents and Outlook Classic. Its 65 tools cover correspondence, evidence, decisions, open questions, semantic retrieval and learning from explicit corrections. The same [smart-memory skill](skills/smart-memory/SKILL.md) works across professions. It starts with an empty database and uses the language of the user.
 
-## What runs today
+Smart MCP has no activation key, billing service or subscription. Access to Codex and Outlook is separate. Outlook Classic for Windows is the only mailbox connector.
 
-| Tool | Purpose | After license expiry |
+## Install with a Codex agent
+
+Download **Code → Download ZIP**, extract it to a permanent local folder, then open the folder as a local project in Codex desktop. Include the hidden `.agents` folder. Give the agent this request in the project chat.
+
+> Read AGENTS.md and run $smart-mcp-setup. Install Smart MCP and all dependencies, verify the 65 tools and the local Outlook Classic connection, confirm the initial mailbox scope with me, import the approved knowledge and create all four daily local Codex tasks. Report each check separately.
+
+Ista uputa na hrvatskom
+
+> Pročitaj AGENTS.md i pokreni $smart-mcp-setup. Instaliraj Smart MCP i sve ovisnosti. Provjeri svih 65 alata i vezu s lokalnim Outlookom Classic. Sa mnom potvrdi opseg prvog pregleda pošte, prikupi znanje i postavi četiri dnevna zadatka u Codexu. Izvijesti me o rezultatu svake provjere.
+
+### What the agent does
+
+1. Follows the [installation instructions](.agents/skills/smart-mcp-setup/SKILL.md) on Windows with an existing Outlook Classic profile and signed-in Codex desktop. It installs the per-user Python environment, dependencies and local search model, configures the MCP server over standard input/output, installs the skill and checks OCR.
+2. Runs isolated tests for all 65 tools, including synthetic Outlook responses and expected rejections for unsafe writes. It checks the installed server, skill coverage and local embedding model, then tests live Outlook folder access via MAPI without reading message bodies.
+3. Follows the [first-run guide](skills/smart-memory/references/first-run.md). The suggested starting scope is the last seven complete local days from the default Inbox and Sent Items. The agent checks existing knowledge, records relevant decisions and responsibilities with sources, indexes useful attachments and reports missing coverage.
+4. Requests four [native Codex schedules](skills/smart-memory/references/scheduling.md) and checks their actual status. Approve app prompts as needed. If Codex needs a restart to see the new tools, reopen the same project and say `$smart-memory complete setup`.
+
+Running `Install.cmd` alone installs only the runtime and skill. A Codex session handles the import and schedules. The installer does not run mailbox jobs in the background.
+
+## Daily routines
+
+| Local time | Task | Work |
 | --- | --- | --- |
-| `list_projects` | List project names | Available |
-| `recall` | Find current statements by literal substring | Available |
-| `export_project` | Read paginated JSON with all revisions | Available |
-| `remember` | Store a sourced statement or replace a specific one | Read-only response |
+| 07:30 | Daily Sync | Review yesterday's mail, relevant threads and attachments. Record coverage and missed periods. |
+| 08:00 | Knowledge Update | Verify new evidence and update facts, deadlines and decisions. |
+| 12:00 | Knowledge Maintenance | Check for duplicates, conflicts, failed imports and missing evidence. |
+| 16:00 | Learning Review | Review explicit corrections and verified draft edits. Propose workflow changes for approval. |
 
-The starter [skill](skills/smart-memory/SKILL.md) describes the four tools. A project name organizes records within one Windows user account. It is not a security boundary between users.
+Times are defaults for all seven days. Use Scheduled in the desktop app to adjust or pause them. The computer must be awake, the app running and the local project accessible. The MCP server responds to Codex calls. It does not poll mail on its own. If desktop scheduling is unavailable, the agent reports the pending steps instead of installing another scheduler.
 
-## Run locally
+## Data and controls
 
-Use Windows, Python 3.11 or later and a dedicated environment. From the repository root run these commands in PowerShell.
+- The installed application lives under `%LOCALAPPDATA%\SmartMCP`. Local SQLite databases, the document corpus, extracted attachment files, audit logs, model cache and exports are separate from this repository. Protect the Windows account and storage accordingly.
+- The server can read local mailbox contents and save drafts. It has no send tool. The scheduled prompts prohibit drafts and sending. Codex processes retrieved content, so only connect a mailbox and documents that you are authorized to use with it.
+- Configuration uses `$CODEX_HOME/config.toml` or `~/.codex/config.toml` and `~/.agents/skills/smart-memory`. The installer backs up an existing Codex configuration before adding its entry. It preserves conflicting settings and edited skill files. Review any proposed updates in the installed `updates` folder.
+- Search combines local full-text retrieval with multilingual embeddings. If model download fails, keyword search remains available. Scanned documents require Tesseract and appropriate language data.
+- To disable Smart MCP, pause its four tasks in Scheduled, disable its MCP entry and restart Codex. Back up your local knowledge before uninstalling. Removing a downloaded source folder does not erase the local database.
 
-```powershell
-py -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e .
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-.\.venv\Scripts\smart-mcp.exe
-```
+## Verification
 
-The last command starts the stdio server. Configure an MCP client with the absolute path to the executable. No network listener is opened. An unconfigured build allows reads and export. Local records are stored in SQLite under `%LOCALAPPDATA%\SmartMCP\Sandbox`. The database is not encrypted by the app. Use synthetic data for testing. Content returned to a connected AI client is subject to that client's processing.
+Run `python -X utf8 -m unittest discover -s tests -v` in a Windows environment with [requirements.txt](requirements.txt). Tests use temporary storage. The [post-install checks](verify_install.py) in the installed folder test the configured runtime independently. Pass `--outlook` for the live folder probe and `--ocr` for OCR verification.
 
-## Subscription prototype
-
-Only the [Polar sandbox](https://polar.sh/docs/features/benefits/validate-license-keys) is wired. It never uses an organization token. Test with a subscription product that grants a license key with device activations enabled. Set `SMART_POLAR_SANDBOX_ORG` and `SMART_POLAR_SANDBOX_BENEFIT` to the corresponding sandbox IDs in the environment shared by the client and CLI. Use the same benefit for monthly and annual variants with identical access.
-
-Run `smart-license activate` and enter a test key at the hidden prompt. Use `smart-license check` to force a refresh or `smart-license deactivate` to release this device. The encrypted activation record uses Windows DPAPI for the current user. A local validation cache lasts 24 hours. A temporary outage permits writes for at most 72 hours from the last successful validation. A confirmed rejection clears that allowance. Read and export require no license request.
-
-Automated tests simulate provider responses. They do not prove hosted checkout, payouts or real revocation. Test those end to end before offering a paid download. The client-side policy is a convenience control and is not tamper-proof.
-
-## Distribution plan
-
-Keep source and build credentials private. Publish only a signed installer and the end-user terms through a customer portal. A checkout grants both a download and an activation key. Issue updates through the same portal. Never insert secrets, subscription offers or payment links in the skill.
-
-The next development stages cover a generic topic and evidence model, local semantic search, classic Outlook, optional daily and weekly routines, and a signed installer. Other integrations are supplied by the AI host subject to its permissions. A separate administration interface is outside the current scope.
-
-No live checkout, production product IDs, customer terms or public distribution are enabled. Verify distribution rights and third-party notices before release.
+[Codex scheduled tasks](https://developers.openai.com/codex/app/automations/) · [Skills](https://developers.openai.com/codex/skills/) · [MCP configuration](https://developers.openai.com/codex/mcp/)

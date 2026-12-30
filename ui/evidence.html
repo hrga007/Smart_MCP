@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="hr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dokaz iz korpusa</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --paper: light-dark(#fffefa, #1d211e);
+      --ink: light-dark(#202c24, #eff4ed);
+      --muted: light-dark(#505d54, #b8c5b9);
+      --rule: light-dark(#c5cfc4, #505d52);
+      --accent: light-dark(#205540, #a4d8b8);
+      font: 1rem/1.5 "Source Sans 3", "Segoe UI", sans-serif;
+      color: var(--ink);
+    }
+    :root[data-theme="light"] { color-scheme: light; }
+    :root[data-theme="dark"] { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: var(--paper); }
+    main { padding: clamp(14px, 3.5vw, 28px); overflow-wrap: anywhere; }
+    h1, h2, p, dl, dd, blockquote { margin: 0; }
+    h1 { font: 600 clamp(1.35rem, 3.5vw, 2rem)/1.2 "Source Serif 4", Georgia, serif; }
+    h2 { font-size: 1rem; }
+    dl { display: flex; flex-wrap: wrap; gap: .45rem 1.4rem; margin-block: .9rem; }
+    dt, .location { color: var(--muted); font-size: .86rem; }
+    dd { font-weight: 600; }
+    dd small { font-weight: normal; color: var(--muted); }
+    .location { margin-block: .3rem .6rem; }
+    #proof { margin-top: 1rem; padding-top: .2rem; border-top: 1px solid var(--rule); }
+    summary, button { color: var(--accent); cursor: pointer; }
+    #selection { margin-bottom: 1rem; }
+    label { display: block; font-weight: 600; margin-bottom: .35rem; }
+    input { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--rule);
+      border-radius: .35rem; min-height: 44px; padding: .5rem; width: min(9rem, 100%); }
+    summary { width: fit-content; min-height: 44px; padding: .6rem .25rem .6rem 0; font-weight: 650; }
+    button {
+      padding: .55rem .85rem; min-height: 44px; font: inherit; font-weight: 600;
+      border: 1px solid var(--rule); border-radius: .35rem; background: transparent;
+    }
+    a { color: var(--accent); }
+    button:hover, summary:hover { text-decoration: underline; }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    #columns { display: grid; gap: 1rem; margin: .55rem 0 1rem; }
+    #columns > section { min-width: 0; }
+    @media (min-width: 700px) { #columns.comparing { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    blockquote {
+      border-inline-start: 3px solid var(--accent); padding-inline-start: .85rem;
+      white-space: pre-wrap; font: 1.02rem/1.65 "Source Serif 4", Georgia, serif;
+    }
+    #excerpt { margin: .8rem 0; }
+    mark { background-color: light-dark(#fff0b0, #835e12); color: var(--ink); }
+    #reason { color: var(--muted); margin-block: .55rem; }
+    #source { margin-top: .85rem; border-top: 1px solid var(--rule); padding-top: .6rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <div id="selection" role="group" aria-label="Odabir odlomka" hidden>
+      <label for="chunkId">Broj odlomka</label>
+      <input id="chunkId" name="chunk" type="number" step="1" min="1" max="9007199254740991" required>
+      <button id="loadChunk" type="button">Otvori dokaz</button>
+    </div>
+    <p id="message" role="status">Čekam odabrani odlomak iz korpusa.</p>
+    <article id="evidence" hidden aria-labelledby="title">
+      <h1 id="title"></h1>
+      <p class="location" id="section"></p>
+      <blockquote id="excerpt" aria-label="Izvadak iz odabranog odlomka"></blockquote>
+      <dl>
+        <div><dt>Inačica</dt><dd><span id="version"></span> <small id="versionCheck"></small></dd></div>
+        <div><dt>Datum dokumenta</dt><dd><span id="date"></span> <small id="dateCheck"></small></dd></div>
+        <div><dt>Status u korpusu</dt><dd id="status"></dd></div>
+      </dl>
+      <details id="proof">
+        <summary><span id="toggleLabel">Otvori dokaz</span></summary>
+        <button id="compare" type="button" aria-controls="previous" aria-expanded="false" hidden>Usporedi s prethodnom inačicom</button>
+        <p id="comparisonStatus" role="status" hidden></p>
+        <div id="columns">
+          <section aria-labelledby="selectedHeading">
+            <h2 id="selectedHeading">Odabrani odlomak</h2>
+            <p class="location" id="selectedRef"></p>
+            <blockquote id="content"></blockquote>
+          </section>
+          <section id="previous" hidden aria-labelledby="previousHeading">
+            <h2 id="previousHeading">Prethodna inačica</h2>
+            <p class="location" id="previousRef"></p>
+            <blockquote id="previousContent"></blockquote>
+          </section>
+        </div>
+        <p id="reason" hidden></p>
+        <p id="source" class="location" hidden></p>
+        <a id="openSource" target="_blank" rel="noopener noreferrer" hidden>Otvori izvornu datoteku</a>
+      </details>
+    </article>
+  </main>
+  <script type="application/json" id="evidence-data"></script>
+  <script>
+    "use strict";
+    const element = id => document.getElementById(id);
+    const embedded = element("evidence-data").textContent.trim();
+    const text = value => typeof value === "string" || Number.isFinite(value) ? String(value) : "";
+    const statusNames = new Map([
+      ["current", "Aktualan"], ["superseded", "Zamijenjen"], ["archived", "Arhiviran"],
+      ["pending", "Čeka pregled"], ["pending_review", "Čeka pregled"]
+    ]);
+    function sourceRef(id, chunk, section, version) {
+      return [version && "Inačica " + version, section, id && "Dokument #" + id, chunk && "Odlomak #" + chunk]
+        .filter(Boolean).join(" · ");
+    }
+    function localFileUrl(path) {
+      if (!embedded || window.location.protocol !== "file:") return "";
+      const normalized = path.replaceAll("\\", "/");
+      if (!/^[a-zA-Z]:\//.test(normalized)) return "";
+      const segments = normalized.slice(3).split("/");
+      if (segments.some(s => !s || s === "." || s === ".." || /[<>:"|?*\x00-\x1f]/.test(s))) return "";
+      return "file:///" + normalized.slice(0, 3) + segments.map(encodeURIComponent).join("/");
+    }
+    function comparison(open) {
+      element("columns").classList.toggle("comparing", open);
+      element("previous").hidden = !open;
+      element("comparisonStatus").hidden = !open;
+      element("compare").setAttribute("aria-expanded", String(open));
+      element("compare").textContent = open ? "Zatvori usporedbu" : "Usporedi s prethodnom inačicom";
+    }
+    function clear(message) {
+      element("message").textContent = message;
+      element("message").hidden = false;
+      element("evidence").hidden = true;
+      element("proof").open = false;
+      comparison(false);
+    }
+    function verifiedLabel(value, flag) {
+      if (!text(value)) return "";
+      return flag === true || flag === 1 ? "(potvrđeno)" : "(nepotvrđeno)";
+    }
+    function render(result) {
+      const data = result?.structuredContent ?? result;
+      if (data?.awaiting_selection === true) {
+        clear("Unesite broj odlomka iz rezultata pretrage.");
+        element("selection").hidden = false;
+        return;
+      }
+      if (result?.isError || data?.error || typeof data?.content !== "string" || !data.content.trim()) {
+        const detail = text(data?.error) || (result?.isError ? text(result.content?.[0]?.text) : "");
+        clear(detail || "Alat nije vratio tekst odabranog odlomka.");
+        return;
+      }
+      const previous = data.comparison || {};
+      const canCompare = previous.available === true
+        && typeof previous.previous_content === "string" && previous.previous_content.trim().length > 0;
+      if (canCompare) {
+        const sameText = data.content.replace(/\r\n?/g, "\n") === previous.previous_content.replace(/\r\n?/g, "\n");
+        element("comparisonStatus").textContent = sameText
+          ? "Tekst odlomka jednak je u obje inačice."
+          : "Tekst odlomka razlikuje se među inačicama.";
+      }
+      const sameSource = element("evidence").dataset.reference === JSON.stringify([data.document_id, data.chunk_id]);
+      if (!sameSource) element("proof").open = false;
+      if (!sameSource || !canCompare) comparison(false);
+      element("evidence").dataset.reference = JSON.stringify([data.document_id, data.chunk_id]);
+      element("title").textContent = text(data.title) || "Dokument iz korpusa";
+      element("section").textContent = text(data.section_ref) || "Oznaka odjeljka nije navedena.";
+      element("version").textContent = text(data.version) || "Nije navedena";
+      element("versionCheck").textContent = verifiedLabel(data.version, data.version_verified);
+      element("date").textContent = text(data.doc_date) || "Nije naveden";
+      element("dateCheck").textContent = verifiedLabel(data.doc_date, data.date_verified);
+      element("status").textContent = statusNames.get(data.status) || text(data.status) || "Nije naveden";
+      element("selectedRef").textContent = sourceRef(data.document_id, data.chunk_id, data.section_ref, data.version);
+      const quote = text(data.quote);
+      const quoteStart = quote ? data.content.indexOf(quote) : -1;
+      element("excerpt").textContent = quoteStart >= 0 ? quote :
+        (data.content.length > 240 ? data.content.slice(0, 240) + "…" : data.content);
+      if (quoteStart >= 0) {
+        const marked = document.createElement("mark");
+        marked.textContent = quote;
+        element("content").replaceChildren(data.content.slice(0, quoteStart), marked,
+          data.content.slice(quoteStart + quote.length));
+      } else {
+        element("content").textContent = data.content;
+      }
+      element("previousRef").textContent = sourceRef(previous.previous_document_id, previous.previous_chunk_id,
+        previous.previous_section_ref, previous.previous_version);
+      element("previousContent").textContent = canCompare ? previous.previous_content : "";
+      element("compare").hidden = !canCompare;
+      element("reason").textContent = text(previous.reason) || (canCompare ? "" : "Usporedni odlomak prethodne inačice nije dostupan.");
+      element("reason").hidden = !element("reason").textContent;
+      const path = text(data.source_path);
+      element("source").textContent = path ? "Izvor u korpusu · " + path : "";
+      element("source").hidden = !path;
+      const fileUrl = localFileUrl(path);
+      const link = element("openSource");
+      link.hidden = !fileUrl;
+      if (fileUrl) link.href = fileUrl;
+      else link.removeAttribute("href");
+      element("message").hidden = true;
+      element("evidence").hidden = false;
+    }
+
+    element("proof").addEventListener("toggle", () => {
+      element("toggleLabel").textContent = element("proof").open ? "Zatvori dokaz" : "Otvori dokaz";
+    });
+    element("compare").addEventListener("click", () => comparison(element("previous").hidden));
+
+    const protocolVersion = "2026-01-26";
+    const initId = 1;
+    let connected = false;
+    let lastHeight = 0;
+    let hostOrigin = "*";
+    let nextRequestId = initId;
+    let pending = null;
+    function send(message) {
+      window.parent.postMessage({ jsonrpc: "2.0", ...message }, hostOrigin);
+    }
+    function reportHeight() {
+      const height = Math.ceil(document.body.getBoundingClientRect().height);
+      if (connected && height > 0 && height !== lastHeight) {
+        lastHeight = height;
+        send({ method: "ui/notifications/size-changed", params: { height } });
+      }
+    }
+    function applyTheme(theme) {
+      if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+    }
+    function finishRequest() {
+      if (pending) window.clearTimeout(pending.timer);
+      pending = null;
+      element("loadChunk").disabled = false;
+    }
+    async function loadChunk() {
+      const input = element("chunkId");
+      if (element("loadChunk").disabled || !input.reportValidity()) return;
+      const chunkId = input.valueAsNumber;
+      if (!Number.isSafeInteger(chunkId) || chunkId < 1) return;
+      const args = { chunk_id: chunkId };
+      clear("Otvaram odlomak #" + chunkId + "…");
+      element("loadChunk").disabled = true;
+      if (connected) {
+        const id = ++nextRequestId;
+        const timer = window.setTimeout(() => {
+          finishRequest();
+          clear("Aplikacija nije odgovorila na vrijeme. Možete ponoviti dohvat.");
+        }, 30000);
+        pending = { id, timer };
+        send({ id, method: "tools/call", params: { name: "open_evidence", arguments: args } });
+      } else {
+        try {
+          if (typeof window.openai?.callTool === "function") {
+            render(await window.openai.callTool("open_evidence", args));
+          } else {
+            clear("Za dohvat drugog odlomka otvorite ovaj prikaz u aplikaciji.");
+          }
+        } catch {
+          clear("Aplikacija nije uspjela dohvatiti odlomak. Možete ponoviti dohvat.");
+        } finally {
+          finishRequest();
+        }
+      }
+    }
+    element("loadChunk").addEventListener("click", loadChunk);
+    element("chunkId").addEventListener("keydown", event => {
+      if (event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        loadChunk();
+      }
+    });
+    window.addEventListener("message", event => {
+      const message = event.data;
+      if (embedded || window.parent === window || event.source !== window.parent || message?.jsonrpc !== "2.0") return;
+      if (hostOrigin !== "*" && event.origin !== hostOrigin) return;
+      if (!connected && message.id === initId && !message.method) {
+        if (message.error || message.result?.protocolVersion !== protocolVersion) {
+          if (element("evidence").hidden) clear("Aplikacija nije uspjela otvoriti interaktivni prikaz dokaza.");
+          return;
+        }
+        if (/^https?:\/\//.test(event.origin)) hostOrigin = event.origin;
+        connected = true;
+        applyTheme(message.result.hostContext?.theme);
+        send({ method: "ui/notifications/initialized", params: {} });
+        reportHeight();
+      } else if (connected && pending && message.id === pending.id && !message.method) {
+        finishRequest();
+        if (message.error) clear(text(message.error.message) || "Aplikacija nije uspjela dohvatiti odlomak.");
+        else render(message.result);
+      } else if (connected && message.method === "ui/notifications/tool-result") {
+        render(message.params);
+      } else if (connected && message.method === "ui/notifications/host-context-changed") {
+        applyTheme(message.params?.theme);
+      } else if (connected && message.method === "ui/notifications/tool-cancelled") {
+        clear("Dohvat dokaza je otkazan.");
+      }
+    });
+    window.addEventListener("openai:set_globals", event => {
+      const globals = event.detail?.globals;
+      if (embedded || !globals) return;
+      applyTheme(globals.theme);
+      if (globals.toolOutput != null) render(globals.toolOutput);
+    });
+    applyTheme(window.openai?.theme);
+    if (embedded) {
+      try {
+        render(JSON.parse(embedded));
+      } catch {
+        clear("Podaci dokaza u ovoj datoteci ne mogu se pročitati.");
+      }
+    } else {
+      if (window.openai?.toolOutput != null) render(window.openai.toolOutput);
+      if (window.parent !== window) {
+        new ResizeObserver(reportHeight).observe(document.body);
+        send({
+          id: initId, method: "ui/initialize",
+          params: { protocolVersion, appInfo: { name: "outlook-gpt-evidence", version: "1.0.0" }, appCapabilities: {} }
+        });
+      }
+    }
+  </script>
+</body>
+</html>

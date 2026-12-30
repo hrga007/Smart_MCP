@@ -1,0 +1,225 @@
+"""End-to-end tests with a temporary installation and no live mailbox."""
+import asyncio
+from datetime import datetime
+import json
+from pathlib import Path
+import re
+import shutil
+import sys
+import tempfile
+import tomllib
+import unittest
+from unittest.mock import Mock, patch
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+SOURCE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SOURCE))
+import install
+
+EXPECTED = set("""add_draft_attachments
+apply_proposal
+contact_profile
+create_draft
+create_draft_reply
+diff_doc_versions
+document_feedback
+dodaj_pojam
+draft_outcomes
+export_evidence_view
+export_project_knowledge
+forget
+get_briefing
+get_doc_section
+get_store_stats
+ingest_document
+ingestion_queue
+knowledge_feedback
+learning_evaluations
+list_documents
+list_folders
+list_lessons
+list_memory_topics
+log_session
+loop_stats
+maintain_memory_topics
+memory_details
+open_evidence
+organize_memory_topics
+povezi_dokumente
+predlozi_pojmove
+propose_skill_change
+read_attachment
+read_mail
+read_thread
+recall
+reconcile
+record_learning_evaluation
+reject_proposal
+remember
+resolve_lesson
+resolve_lessons_bulk
+resolve_skill_recovery
+review_draft_outcome
+review_ingestion
+review_memory_evidence
+review_memory_topics
+review_open_questions
+review_queue
+rollback_skill
+rules_for
+save_attachments
+scan_documents
+search_docs
+search_mail
+search_mail_folders
+search_sessions
+set_memory_topic
+skill_history
+skill_write_status
+suggest_memory_topics
+topic_history
+undo_topic_change
+update_memory_review
+veze_dokumenta""".split())
+
+
+class InstallTests(unittest.TestCase):
+    def test_isolated_repeat_install(self):
+        with tempfile.TemporaryDirectory() as temp:
+            profile = Path(temp)
+            codex, home = profile / ".codex", profile / "Smart MCP"
+            codex.mkdir()
+            config = codex / "config.toml"
+            config.write_text('# local\n[mcp_servers.extra]\ncommand="keep"\n', encoding="utf-8")
+            prepare = Mock()
+            install.install(home, profile, codex, prepare)
+            first = config.read_bytes()
+            guide = profile / ".agents/skills/smart-memory/SKILL.md"
+            self.assertTrue(EXPECTED <= set(re.findall(r"`([a-z_]+)`", guide.read_text("utf8"))))
+            guide.write_text("customized", encoding="utf8")
+            install.install(home, profile, codex, prepare)
+            self.assertEqual(config.read_bytes(), first)
+            self.assertEqual(guide.read_text("utf8"), "customized")
+            settings = tomllib.loads(first.decode())["mcp_servers"]
+            self.assertEqual(settings["extra"]["command"], "keep")
+            self.assertEqual(settings["smart_mcp"]["args"], [str(home / "server_codex.py")])
+            self.assertFalse((codex / "automations").exists())
+            self.assertTrue((home / "ui/evidence.html").exists())
+            with self.assertRaises(ValueError):
+                install.config_text(first.decode(), profile / "different")
+
+    def test_codex_schedules(self):
+        guide = (SOURCE / install.SKILL / "references/scheduling.md").read_text("utf8")
+        self.assertEqual(guide.count("RRULE:FREQ=DAILY"), 4)
+        self.assertIn("BYHOUR=7;BYMINUTE=30", guide)
+        self.assertIn("BYHOUR=8;BYMINUTE=0", guide)
+        self.assertEqual(guide.count("> $smart-memory"), 4)
+
+
+class RuntimeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.root = Path(cls.temp.name)
+        for file in install.FILES:
+            target = cls.root / file
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(SOURCE / file, target)
+        shutil.copytree(SOURCE / install.SKILL, cls.root / install.SKILL)
+        sys.path.insert(0, str(cls.root))
+        import server_codex, casework, mail_tools, learning_loop_server, docs, outlook_client
+        cls.core = learning_loop_server
+        cls.docs = docs
+        cls.cases = casework
+        cls.mail = mail_tools
+        cls.outlook = outlook_client
+        assert cls.core.DB_PATH.parent.parent == cls.root
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def test_protocol(self):
+        async def run():
+            params = StdioServerParameters(command=sys.executable, args=[str(self.root / "server_codex.py")])
+            async with stdio_client(params) as streams, ClientSession(*streams) as session:
+                await session.initialize()
+                tools = (await session.list_tools()).tools
+                self.assertEqual(len(tools), 65)
+                self.assertEqual({t.name for t in tools}, EXPECTED)
+                for tool in tools:
+                    self.assertEqual(tool.inputSchema["type"], "object")
+                result = await session.call_tool("get_briefing", {"topic": "demo", "task_id": "test"})
+                self.assertFalse(result.isError, result)
+                session_id = json.loads(result.content[0].text)["session_id"]
+                result = await session.call_tool("log_session", {"summary":"test", "session_id":session_id})
+                self.assertFalse(result.isError, result)
+        asyncio.run(run())
+
+    def test_correction(self):
+        def remember(value, **extra):
+            return json.loads(self.core.remember("fact", value, project="studio", **extra))
+        old = remember("Workshop starts at noon.")["stored"]["id"]
+        self.assertIn("error", remember("Workshop starts at ten.", corrects_id=old))
+        args = dict(origin="user_correction", corrects_id=old,
+                    evidence=[{"source_type":"user","source_ref":"user revises meeting time"}])
+        new = remember("Workshop starts at ten.", **args)["stored"]["id"]
+        self.assertEqual(remember("Workshop starts at ten.", **args)["existing_id"], new)
+        conn = self.core.db()
+        try:
+            self.assertEqual(conn.execute("SELECT superseded_by FROM memories WHERE id=?", (old,)).fetchone()[0], new)
+        finally:
+            conn.close()
+
+    def test_search_and_isolation(self):
+        f = self.root / "knowledge/corpus/budget.txt"
+        f.write_text("Equipment budget approval for the spring workshop.", encoding="utf8")
+        result = json.loads(self.docs.ingest_document(str(f), project="studio"))
+        self.assertIn("stored", result)
+        self.assertIn("skipped", json.loads(self.docs.ingest_document(str(f))))
+        self.assertTrue(json.loads(self.docs.search_docs("equipment budget", project="studio"))["results"])
+        self.assertIn("error", json.loads(self.docs.ingest_document(str(self.root / "server_codex.py"))))
+        with self.assertRaises(ValueError):
+            self.core.skill_path("other")
+        with self.assertRaises(ValueError):
+            self.core.skill_path("smart-memory/../other.md")
+
+    def test_outlook_defaults(self):
+        ns = Mock()
+        for path, number in [("inbox", 6), ("sent", 5)]:
+            self.outlook._resolve_folder(ns, path, "default")
+            ns.GetDefaultFolder.assert_called_with(number)
+        lower, upper = self.outlook._date_bounds("2026-03-29","2026-03-29","local")
+        self.assertEqual(lower.astimezone().hour, 0)
+        self.assertEqual(upper.astimezone().day, 30)
+        targets = [dict(store_name=s,folder_path=f) for s,f in self.cases.TARGETS.values()]
+        with patch.object(self.mail, "search_mail", side_effect=[{"complete":True},RuntimeError("busy")]):
+            first = self.mail.search_mail_folders(targets,"2026-03-29","2026-03-29")
+            last = self.mail.search_mail_folders(targets,"2026-03-29","2026-03-29",checkpoint=first["next_checkpoint"])
+            self.assertFalse(last["complete"])
+            self.assertEqual(last["partial_folders"], [1])
+
+    def test_sweep(self):
+        instant = datetime(2026, 3, 30, 8).astimezone().isoformat()
+        conn = self.core.db()
+        try:
+            for topic, start in [("dnevni presweep","2026-03-29"),("tjedni backfill","2026-03-23")]:
+                w = self.cases.schedule_context(conn, 0, topic, instant)
+                self.assertEqual((w["date_from"],w["date_to"]), (start,"2026-03-29"))
+        finally:
+            conn.close()
+        briefing = json.loads(self.core.get_briefing("dnevni presweep", task_id="test-daily"))
+        sweep = briefing["sweep"]
+        w = sweep["default_window"]
+        report = {"token":w["token"],"folders":{"inbox":"complete","sent":"partial"},
+                  "threads":"partial","attachments":"unknown","index":"partial","resume":"retry sent",
+                  "start":datetime.fromisoformat(w["date_from"]).astimezone().isoformat(),
+                  "end":datetime.fromisoformat(w["date_to"]+"T23:59:59").astimezone().isoformat()}
+        result = json.loads(self.core.log_session(w["token"],session_id=briefing["session_id"],sweep_report=report))
+        self.assertFalse(result["sweep_report"]["complete"])
+
+
+if __name__ == "__main__":
+    unittest.main()
