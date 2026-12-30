@@ -36,6 +36,8 @@ async def check_stdio():
         metadata = (folder / "agents/openai.yaml").read_text("utf8")
         if "name: smart" not in skill.split("---", 2)[1].splitlines() or 'display_name: "SMaRT"' not in metadata:
             raise ValueError("Unexpected SMaRT identity")
+        if "references/organization.md" not in skill or not (folder / "references/organization.md").is_file():
+            raise ValueError("Missing SMaRT organization instructions. Review retained local skill edits.")
         check_guidance(codex_home())
         if any(f"`{name}`" not in skill for name in names):
             raise ValueError("Installed skill does not cover the tool catalog")

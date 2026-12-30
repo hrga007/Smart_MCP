@@ -45,7 +45,7 @@ smart_guidance.py
 config.codex.toml
 requirements.txt""".splitlines()
 SKILL = Path("skills/smart")
-GUIDES = ["SKILL.md", "agents/openai.yaml", "references/first-run.md", "references/presweep.md", "references/scheduling.md"]
+GUIDES = ["SKILL.md", "references/organization.md", "agents/openai.yaml", "references/first-run.md", "references/presweep.md", "references/scheduling.md"]
 
 
 # Managed files as shipped in the original release. Preserve local edits.
@@ -62,6 +62,14 @@ LEGACY_GUIDES = {
     "references/first-run.md": "f55f4b6d22cd624789f70cc4ea292911807428979cf222ed6c3fc27e86db8837",
     "references/presweep.md": "fc9a4418c2a0e80390220418cd574904310cfc2fdfdd49193a3dec34a66ba9a5",
     "references/scheduling.md": "a9001ea0068aca1e1e1afc15bf5039cf3fda490e3bf809147ad7b26932079b96",
+}
+
+
+SMART_GUIDES = {
+    "SKILL.md": "20707ead57199480c5b12cea6b6ae545b6f9efa4e6159e65f7589891ed441d4d",
+    "references/first-run.md": "f55f4b6d22cd624789f70cc4ea292911807428979cf222ed6c3fc27e86db8837",
+    "references/presweep.md": "fc9a4418c2a0e80390220418cd574904310cfc2fdfdd49193a3dec34a66ba9a5",
+    "references/scheduling.md": "d33627ae10e29a677e0413e891b53e32873715d202352ae4002da75bfdc17512",
 }
 
 
@@ -146,7 +154,7 @@ def install(home, profile, codex, prepare):
         target = skill / name
         data = (SOURCE / SKILL / name).read_bytes()
         existing = target.read_bytes() if target.exists() else None
-        shipped = {PREVIOUS_GUIDES.get(name), LEGACY_GUIDES.get(name)}
+        shipped = {PREVIOUS_GUIDES.get(name), LEGACY_GUIDES.get(name), SMART_GUIDES.get(name)}
         if existing is None or hashlib.sha256(existing.replace(b"\r\n", b"\n")).hexdigest() in shipped:
             atomic_write(target, data)
         elif existing != data:

@@ -10,10 +10,10 @@ Use native Codex scheduling only. Never edit internal automation files or regist
 
 RRULE:FREQ=DAILY;BYHOUR=7;BYMINUTE=30
 
-> $smart Odgovaraj na hrvatskom osim ako korisnik zatraži drugi jezik. Use only smart_mcp. Start with get_briefing(topic="Morning Presweep"). Follow references/presweep.md for all four phases using the shared window. Finish with today's priorities, deadlines, decisions needed and any gaps. Never create drafts or send mail.
+> $smart Odgovaraj na hrvatskom osim ako korisnik zatraži drugi jezik. Use only smart_mcp. Start with get_briefing(topic="Morning Presweep"). Follow references/presweep.md and references/organization.md for all four phases using the shared window. Finish with today's priorities, deadlines, decisions needed and any gaps. Never create drafts or send mail.
 
 ## Evening Presweep
 
 RRULE:FREQ=DAILY;BYHOUR=16;BYMINUTE=0
 
-> $smart Odgovaraj na hrvatskom osim ako korisnik zatraži drugi jezik. Use only smart_mcp. Start with get_briefing(topic="Evening Presweep"). Follow references/presweep.md for all four phases using the shared window. Focus on sent replies, changes to assignments and verified draft edits. Report outstanding work and any gaps. Never create drafts or send mail.
+> $smart Odgovaraj na hrvatskom osim ako korisnik zatraži drugi jezik. Use only smart_mcp. Start with get_briefing(topic="Evening Presweep"). Follow references/presweep.md and references/organization.md for all four phases using the shared window. Focus on sent replies, changes to assignments and verified draft edits. Report outstanding work and any gaps. Never create drafts or send mail.

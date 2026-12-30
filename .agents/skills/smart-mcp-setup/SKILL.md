@@ -5,6 +5,8 @@ description: Install and verify Smart MCP on Windows for Codex, bootstrap knowle
 
 Odgovaraj na hrvatskom jeziku, osim ako korisnik zatraži drugi jezik. Work from the extracted Smart_MCP project in Codex desktop. Follow the user's requested scope. Do not send mail, change existing automations or use real mailbox writes as tests.
 
+For a test without mailbox access, install the runtime and skill, run only the offline tests and local verification, then stop. Skip the Outlook profile check, --outlook, mail collection and scheduling. Use [the fictional six-site exercise](../../../PROBNI_RAD.md) only on request. Never seed a real installation with sample data.
+
 1. Check for Windows, WinGet, desktop Codex and a configured Outlook Classic profile. Use the current Windows user. Explain that Codex processes retrieved content, and selected knowledge and evidence remain in local storage. Do not request passwords. Preserve organization policies and existing Codex settings.
 2. Explain that setup adds a marked SMaRT section to the global Codex AGENTS.md and to any active AGENTS.override.md. It preserves existing guidance and backs up changed files. Run `./Install.cmd --quiet` and check its exit code. This sets up Python 3.12 if needed, a virtual environment, requirements, SQLite stores, the search model, global SMaRT skill and the smart_mcp configuration. If WinGet is unavailable, use an existing Python 3.12 or the official per-user Python installer. If script execution is blocked, report the policy rather than changing it.
 3. In PowerShell set `$app = Join-Path $env:LOCALAPPDATA 'SmartMCP'` and `$py = Join-Path $app '.venv/Scripts/python.exe'`. Run each command below separately. Inspect every exit code.

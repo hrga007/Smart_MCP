@@ -12,6 +12,12 @@ The instruction asks Codex to use SMaRT at the start of each new work session an
 
 After restarting, open a fresh chat and ask **Koji su otvoreni zadaci u ovom projektu?** Check for a single `get_briefing` call and a Croatian response. Project instructions and available tools can affect how Codex responds.
 
+## People, responsibilities and procedures
+
+SMaRT uses [organizational knowledge instructions](skills/smart/references/organization.md) during initial import, both presweeps and ordinary work. It records sourced business contacts, reporting lines, day-to-day responsibilities, process steps, decisions and role changes. It reconstructs a hierarchy from stored facts and topic histories on request. Coverage depends on the approved sources. A job title alone cannot prove signing authority.
+
+For a first evaluation, follow the [six-site test in Croatian](PROBNI_RAD.md). It uses fictional information and requires no access to real mail.
+
 ## Install with a Codex agent
 
 Download **Code → Download ZIP**, extract it to a permanent local folder, then open the folder as a local project in Codex desktop. Include the hidden `.agents` folder. Give the agent this request in the project chat.
